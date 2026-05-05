@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+
+<html lang="fi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GraffitiMap</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --surface: #111111;
+      --surface2: #1a1a1a;
+      --accent: #ff3c00;
+      --accent2: #00ff88;
+      --text: #f0f0f0;
+      --muted: #555;
+      --border: #252525;
+    }
+
+```
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Space Mono', monospace;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── HEADER ── */
+header {
+  padding: 10px 18px;
+  background: var(--surface);
+  border-bottom: 2px solid var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  z-index: 1000;
+  flex-shrink: 0;
+}
+
+header h1 {
+  font-family: 'Permanent Marker', cursive;
+  font-size: 1.6rem;
+  color: var(--accent);
+  letter-spacing: 2px;
+  text-shadow: 2px 2px 0 #000, 4px 4px 0 rgba(255,60,0,0.3);
+  white-space: nowrap;
+}
+
+.search-bar {
+  display: flex;
+  gap: 0;
+  flex: 1;
+  max-width: 440px;
+}
+
+.search-bar input {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-right: none;
+  color: var(--text);
+  padding: 8px 12px;
+  font-family: 'Space Mono', monospace;
+  font-size: 0.72rem;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.search-bar input::placeholder { color: var(--muted); }
+.search-bar input:focus { border-color: var(--accent2); }
+
+.search-bar button {
+  background: var(--accent2);
+  color: #000;
+  border: none;
+  padding: 8px 16px;
+  font-family: 'Space Mono', monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  transition: background 0.15s;
+  white-space: nowrap;
+}
+
+.search-bar button:hover { background: #00ffaa; }
+
+.header-hint {
+  font-size: 0.6rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+#count-badge {
+  font-size: 0.6rem;
+  color: var(--accent2);
+  background: rgba(0,255,136,0.08);
+  border: 1px solid rgba(0,255,136,0.2);
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+/* ── MAP ── */
+#map {
+  flex: 1;
+  z-index: 1;
+  cursor: crosshair;
+}
+
+/* ── MODAL OVERLAY ── */
+.modal-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.88);
+  z-index: 2000;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal-overlay.open { display: flex; }
+
+.modal {
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  padding: 26px 28px;
+  width: 440px;
+  max-width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  position: relative;
+}
+
+.modal::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--accent), transparent);
+}
+
+.modal h2 {
+  font-family: 'Permanent Marker', cursive;
+  color: var(--accent);
+  font-size: 1.3rem;
+  margin-bottom: 20px;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.form-group { margin-bottom: 14px; }
+
+.form-group label {
+  display: block;
+  font-size: 0.65rem;
+  color: var(--accent2);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  margin-bottom: 5px;
+}
+
+.form-group input,
+.form-group textarea {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 9px 11px;
+  font-family: 'Space Mono', monospace;
+  font-size: 0.78rem;
+  outline: none;
+  resize: vertical;
+  transition: border-color 0.2s;
+}
+
+.form-group input:focus,
+.form-group textarea:focus { border-color: var(--accent2); }
+
+.coords-display {
+  font-size: 0.68rem;
+  color: var(--accent2);
+  background: rgba(0,255,136,0.06);
+  border: 1px solid rgba(0,255,136,0.15);
+  padding: 6px 10px;
+}
+
+/* File upload */
+.file-upload-area {
+  border: 2px dashed var(--border);
+  padding: 18px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+  position: relative;
+  overflow: hidden;
+}
+
+.file-upload-area:hover {
+  border-color: var(--accent2);
+  background: rgba(0,255,136,0.03);
+}
+
+.file-upload-area input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+
+.upload-text {
+  font-size: 0.72rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.upload-text span {
+  display: block;
+  font-size: 1.5rem;
+  margin-bottom: 4px;
+}
+
+#preview-img {
+  width: 100%;
+  max-height: 200px;
+  object-fit: cover;
+  margin-top: 10px;
+  display: none;
+  border: 1px solid var(--border);
+}
+
+.status-msg {
+  font-size: 0.65rem;
+  padding: 6px 10px;
+  margin-top: 6px;
+  min-height: 22px;
+}
+
+.status-msg.success { color: var(--accent2); background: rgba(0,255,136,0.05); }
+.status-msg.error { color: #ff6666; background: rgba(255,0,0,0.05); }
+
+.btn-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.btn {
+  flex: 1;
+  padding: 11px;
+  font-family: 'Space Mono', monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  cursor: pointer;
+  border: none;
+  letter-spacing: 1px;
+  transition: all 0.15s;
+}
+
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: #ff5520; }
+
+.btn-secondary {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.btn-secondary:hover:not(:disabled) { color: var(--text); border-color: #444; }
+
+/* ── LEAFLET POPUP ── */
+.leaflet-popup-content-wrapper {
+  background: var(--surface) !important;
+  border: 1px solid var(--accent) !important;
+  border-radius: 0 !important;
+  color: var(--text) !important;
+  font-family: 'Space Mono', monospace !important;
+  box-shadow: 4px 4px 0 rgba(255,60,0,0.3) !important;
+  padding: 0 !important;
+}
+
+.leaflet-popup-content {
+  margin: 0 !important;
+  width: auto !important;
+  min-width: 200px;
+}
+
+.leaflet-popup-tip { background: var(--accent) !important; }
+.leaflet-popup-close-button { color: var(--muted) !important; padding: 6px 8px !important; }
+.leaflet-popup-close-button:hover { color: var(--text) !important; }
+
+.popup-inner {
+  padding: 0;
+  max-width: 260px;
+}
+
+.popup-inner img {
+  width: 100%;
+  max-height: 170px;
+  object-fit: cover;
+  display: block;
+}
+
+.popup-body { padding: 12px 14px; }
+
+.popup-inner h3 {
+  font-family: 'Permanent Marker', cursive;
+  color: var(--accent);
+  font-size: 1rem;
+  margin-bottom: 5px;
+  line-height: 1.2;
+}
+
+.popup-inner p {
+  font-size: 0.7rem;
+  color: #bbb;
+  margin-bottom: 8px;
+  line-height: 1.5;
+}
+
+.popup-meta {
+  font-size: 0.58rem;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+
+.popup-delete-btn {
+  display: none;
+  width: 100%;
+  margin-top: 8px;
+  background: transparent;
+  border: 1px solid #ff000066;
+  color: #ff6666;
+  padding: 5px 10px;
+  font-family: 'Space Mono', monospace;
+  font-size: 0.62rem;
+  cursor: pointer;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  transition: background 0.15s;
+}
+
+.popup-delete-btn:hover { background: rgba(255,0,0,0.1); }
+.popup-delete-btn.visible { display: block; }
+
+/* ── ADMIN WIDGET ── */
+#admin-widget {
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  z-index: 3000;
+}
+
+#admin-toggle {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  width: 34px;
+  height: 34px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  float: right;
+}
+
+#admin-toggle:hover { color: var(--text); border-color: #444; }
+#admin-toggle.active { color: var(--accent2); border-color: var(--accent2); }
+
+#admin-panel {
+  display: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 14px;
+  margin-bottom: 8px;
+  width: 220px;
+  clear: both;
+}
+
+#admin-panel.open { display: block; }
+
+#admin-panel label {
+  font-size: 0.6rem;
+  color: var(--accent2);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  display: block;
+  margin-bottom: 5px;
+}
+
+#admin-panel input {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 7px 9px;
+  font-family: 'Space Mono', monospace;
+  font-size: 0.72rem;
+  outline: none;
+  margin-bottom: 8px;
+}
+
+#admin-panel input:focus { border-color: var(--accent2); }
+
+#admin-panel button {
+  width: 100%;
+  background: var(--accent2);
+  color: #000;
+  border: none;
+  padding: 8px;
+  font-family: 'Space Mono', monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+#admin-status { font-size: 0.62rem; margin-top: 6px; }
+
+/* ── TOAST ── */
+#toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%) translateY(60px);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 10px 20px;
+  font-size: 0.72rem;
+  z-index: 9999;
+  transition: transform 0.3s ease;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+#toast.show { transform: translateX(-50%) translateY(0); }
+#toast.success { border-color: var(--accent2); color: var(--accent2); }
+#toast.error { border-color: var(--accent); color: #ff6666; }
+
+/* ── SCROLLBAR ── */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); }
+```
+
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>GraffitiMap</h1>
+  <div class="search-bar">
+    <input type="text" id="search-input" placeholder="Hae paikkaa tai koordinaatit (lat, lng)…">
+    <button onclick="searchLocation()">Hae</button>
+  </div>
+  <span class="header-hint">Klikkaa karttaa ↓</span>
+  <span id="count-badge">0 kpl</span>
+</header>
+
+<div id="map"></div>
+
+<!-- ── ADD MODAL ── -->
+
+<div class="modal-overlay" id="add-modal">
+  <div class="modal">
+    <h2>✦ Lisää graffiti</h2>
+
+```
+<div class="form-group">
+  <label>Koordinaatit</label>
+  <div class="coords-display" id="coords-display">—</div>
+</div>
+
+<div class="form-group">
+  <label>Otsikko <span style="color:var(--muted);font-size:0.6rem">(vapaaehtoinen)</span></label>
+  <input type="text" id="title-input" placeholder="esim. Wild style, Throw-up, Piece…" maxlength="80">
+</div>
+
+<div class="form-group">
+  <label>Kuvaus <span style="color:var(--muted);font-size:0.6rem">(vapaaehtoinen)</span></label>
+  <textarea id="desc-input" rows="3" placeholder="Lisätietoja, tyyli, vuosi…" maxlength="500"></textarea>
+</div>
+
+<div class="form-group">
+  <label>Kuva</label>
+  <div class="file-upload-area" id="upload-area">
+    <input type="file" id="image-input" accept="image/*" onchange="handleFileSelect(event)">
+    <div class="upload-text">
+      <span>📷</span>
+      Klikkaa valitaksesi kuva
+    </div>
+  </div>
+  <img id="preview-img" alt="Esikatselu">
+</div>
+
+<div id="upload-status" class="status-msg"></div>
+
+<div class="btn-row">
+  <button class="btn btn-secondary" onclick="closeModal()">Peruuta</button>
+  <button class="btn btn-primary" id="submit-btn" onclick="submitGraffiti()">Lisää kartalle</button>
+</div>
+```
+
+  </div>
+</div>
+
+<!-- ── ADMIN WIDGET ── -->
+
+<div id="admin-widget">
+  <div id="admin-panel">
+    <label>Admin-salasana</label>
+    <input type="password" id="admin-password" placeholder="Salasana…">
+    <button onclick="activateAdmin()">Kirjaudu</button>
+    <div id="admin-status" class="status-msg"></div>
+  </div>
+  <button id="admin-toggle" onclick="toggleAdminPanel()" title="Admin">⚙</button>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ════════════════════════════════════════════
+// KONFIGURAATIO – muuta nämä Supabase-projektiisi
+// ════════════════════════════════════════════
+const SUPABASE_URL  = 'https://SINUN-PROJEKTI.supabase.co';
+const SUPABASE_ANON = 'SINUN-ANON-AVAIN';
+// ════════════════════════════════════════════
+
+const { createClient } = supabase;
+const db = createClient(SUPABASE_URL, SUPABASE_ANON);
+
+// ── Tila ──
+let pendingLat  = null;
+let pendingLng  = null;
+let selectedFile = null;
+let isAdmin     = false;
+let adminPwd    = null;
+let markers     = {};
+let graffitiCount = 0;
+
+// ── Kartta ──
+const map = L.map('map', { center: [30, 15], zoom: 2, zoomControl: true });
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/">CARTO</a>',
+  subdomains: 'abcd',
+  maxZoom: 20
+}).addTo(map);
+
+map.on('click', e => {
+  pendingLat = e.latlng.lat;
+  pendingLng = e.latlng.lng;
+  openAddModal();
+});
+
+// ── Karttaikoni ──
+function makeIcon(highlight = false) {
+  const color = highlight ? '#00ff88' : '#ff3c00';
+  const glow  = highlight ? '0 0 12px rgba(0,255,136,0.7)' : '0 0 10px rgba(255,60,0,0.6)';
+  return L.divIcon({
+    html: `<div style="
+      width:22px;height:22px;
+      background:${color};
+      border:2px solid #fff;
+      border-radius:50% 50% 50% 0;
+      transform:rotate(-45deg);
+      box-shadow:${glow};
+    "></div>`,
+    className: '',
+    iconSize: [22, 22],
+    iconAnchor: [11, 22],
+    popupAnchor: [0, -24]
+  });
+}
+
+// ── Markkerit ──
+function addMarker(g) {
+  const marker = L.marker([g.lat, g.lng], { icon: makeIcon() }).addTo(map);
+
+  const imgHtml = g.image_url
+    ? `<img src="${escHtml(g.image_url)}" alt="${escHtml(g.title || '')}" loading="lazy">`
+    : '';
+
+  const date = g.created_at
+    ? new Date(g.created_at).toLocaleDateString('fi-FI')
+    : '';
+
+  const delBtn = `<button class="popup-delete-btn${isAdmin ? ' visible' : ''}"
+    onclick="deleteGraffiti('${g.id}', this)">🗑 Poista</button>`;
+
+  marker.bindPopup(`
+    <div class="popup-inner">
+      ${imgHtml}
+      <div class="popup-body">
+        <h3>${escHtml(g.title || 'Nimetön')}</h3>
+        ${g.description ? `<p>${escHtml(g.description)}</p>` : ''}
+        <div class="popup-meta">
+          ${g.lat.toFixed(5)}, ${g.lng.toFixed(5)}
+          ${date ? ` · ${date}` : ''}
+        </div>
+        ${delBtn}
+      </div>
+    </div>
+  `, { maxWidth: 280 });
+
+  markers[g.id] = marker;
+}
+
+function escHtml(str) {
+  return String(str)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Lataa graffitit ──
+async function loadGraffiti() {
+  const { data, error } = await db.from('graffiti').select('*').order('created_at', { ascending: false });
+  if (error) { console.error(error); return; }
+  data.forEach(addMarker);
+  graffitiCount = data.length;
+  document.getElementById('count-badge').textContent = `${graffitiCount} kpl`;
+}
+
+loadGraffiti();
+
+// ── Modal ──
+function openAddModal() {
+  document.getElementById('coords-display').textContent =
+    `${pendingLat.toFixed(6)}, ${pendingLng.toFixed(6)}`;
+  document.getElementById('title-input').value  = '';
+  document.getElementById('desc-input').value   = '';
+  document.getElementById('image-input').value  = '';
+  document.getElementById('preview-img').style.display = 'none';
+  document.getElementById('upload-status').textContent  = '';
+  document.getElementById('upload-status').className    = 'status-msg';
+  selectedFile = null;
+  document.getElementById('add-modal').classList.add('open');
+}
+
+function closeModal() {
+  document.getElementById('add-modal').classList.remove('open');
+  pendingLat = pendingLng = null;
+}
+
+// ── Kuvan esikatselu ──
+function handleFileSelect(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) {
+    showStatus('upload-status', 'Kuva on liian suuri (max 10 Mt)', 'error');
+    return;
+  }
+  selectedFile = file;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const img = document.getElementById('preview-img');
+    img.src = ev.target.result;
+    img.style.display = 'block';
+  };
+  reader.readAsDataURL(file);
+}
+
+// ── Lisää graffiti ──
+async function submitGraffiti() {
+  if (pendingLat == null) return;
+
+  const title       = document.getElementById('title-input').value.trim() || 'Nimetön';
+  const description = document.getElementById('desc-input').value.trim();
+  const btn         = document.getElementById('submit-btn');
+
+  btn.disabled     = true;
+  btn.textContent  = 'Tallennetaan…';
+
+  let imageUrl = null;
+
+  if (selectedFile) {
+    showStatus('upload-status', 'Ladataan kuvaa…', '');
+    const ext      = selectedFile.name.split('.').pop().toLowerCase();
+    const fileName = `${Date.now()}-${Math.random().toString(36).slice(2,9)}.${ext}`;
+
+    const { error: upErr } = await db.storage
+      .from('graffiti-images')
+      .upload(fileName, selectedFile, { cacheControl: '31536000', upsert: false });
+
+    if (upErr) {
+      showStatus('upload-status', 'Kuvan lataus epäonnistui: ' + upErr.message, 'error');
+      btn.disabled = false; btn.textContent = 'Lisää kartalle';
+      return;
+    }
+
+    const { data: urlData } = db.storage.from('graffiti-images').getPublicUrl(fileName);
+    imageUrl = urlData.publicUrl;
+  }
+
+  const { data, error } = await db.from('graffiti').insert([{
+    lat: pendingLat, lng: pendingLng,
+    title, description, image_url: imageUrl
+  }]).select();
+
+  if (error) {
+    showStatus('upload-status', 'Virhe: ' + error.message, 'error');
+    btn.disabled = false; btn.textContent = 'Lisää kartalle';
+    return;
+  }
+
+  addMarker(data[0]);
+  graffitiCount++;
+  document.getElementById('count-badge').textContent = `${graffitiCount} kpl`;
+  closeModal();
+  toast('Graffiti lisätty! ✦', 'success');
+
+  btn.disabled = false; btn.textContent = 'Lisää kartalle';
+}
+
+// ── Haku ──
+async function searchLocation() {
+  const q = document.getElementById('search-input').value.trim();
+  if (!q) return;
+
+  // Koordinaatit suoraan
+  const coordRe = /^(-?\d+\.?\d*)[,\s]+(-?\d+\.?\d*)$/;
+  const m = q.match(coordRe);
+  if (m) { map.setView([+m[1], +m[2]], 15); return; }
+
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1`,
+      { headers: { 'Accept-Language': 'fi,en' } }
+    );
+    const results = await res.json();
+    if (results.length) {
+      map.setView([results[0].lat, results[0].lon], 13);
+    } else {
+      toast('Paikkaa ei löydy', 'error');
+    }
+  } catch {
+    toast('Hakuvirhe', 'error');
+  }
+}
+
+document.getElementById('search-input').addEventListener('keypress', e => {
+  if (e.key === 'Enter') searchLocation();
+});
+
+// ── Admin ──
+function toggleAdminPanel() {
+  const panel = document.getElementById('admin-panel');
+  const btn   = document.getElementById('admin-toggle');
+  panel.classList.toggle('open');
+  btn.classList.toggle('active', panel.classList.contains('open'));
+}
+
+function activateAdmin() {
+  const pwd = document.getElementById('admin-password').value;
+  if (!pwd) return;
+  adminPwd = pwd;
+  isAdmin  = true;
+  document.getElementById('admin-status').textContent = '✓ Admin-tila päällä';
+  document.getElementById('admin-status').className   = 'status-msg success';
+  document.getElementById('admin-toggle').classList.add('active');
+  // Päivitä avoimet popupit
+  Object.values(markers).forEach(m => m.closePopup());
+  toast('Admin-tila aktivoitu', 'success');
+}
+
+async function deleteGraffiti(id, btnEl) {
+  if (!confirm('Poistetaanko tämä graffiti?')) return;
+  btnEl.textContent = 'Poistetaan…';
+  btnEl.disabled    = true;
+
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/functions/v1/delete-graffiti`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, password: adminPwd })
+      }
+    );
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Tuntematon virhe');
+
+    map.removeLayer(markers[id]);
+    delete markers[id];
+    graffitiCount = Math.max(0, graffitiCount - 1);
+    document.getElementById('count-badge').textContent = `${graffitiCount} kpl`;
+    toast('Poistettu', 'success');
+  } catch (err) {
+    toast('Poisto epäonnistui: ' + err.message, 'error');
+    btnEl.textContent = '🗑 Poista';
+    btnEl.disabled    = false;
+  }
+}
+
+// ── Apufunktiot ──
+function showStatus(elId, msg, type) {
+  const el = document.getElementById(elId);
+  el.textContent = msg;
+  el.className   = 'status-msg' + (type ? ' ' + type : '');
+}
+
+let toastTimer = null;
+function toast(msg, type = '') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className   = 'show' + (type ? ' ' + type : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, 3000);
+}
+</script>
+
+</body>
+</html>
